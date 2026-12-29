@@ -1,0 +1,108 @@
+超窗续跑（@duma520/dsh-overflow-resume）v1.0.0
+================================================================
+
+干什么用
+--------
+DSH 会话因为上下文窗口满了报 422（例如 bili_gate_oversize_refusal_fallback /
+billion-context refused this request locally / exceeds the model context window /
+start a fresh session）时，自动在原工作区新建一个会话，把“原任务 + 最后进展”
+交接给新会话继续干。旧会话保留不动，不重发旧请求。
+
+要求
+----
+- DSH（本机已装）
+- Node.js ^22.19.0 || >=24.0.0
+- 可选：同机若用排号叫号插件，建议 @duma520/dsh-queue >= 0.8.1（自动协同，避免重复建会话）
+
+三步安装
+--------
+1) 确认当前 profile
+   本机为 desktop。看 DSH 进程命令行或 %USERPROFILE%\.dsh\profiles\ 下最近更新的目录。
+   下文 <profile> 换成实际名字（如 desktop）。
+
+2) 把插件放到本机
+   推荐：G:\DSH\dsh-plugins\dsh-overflow-resume（或 ~/dsh-plugins/dsh-overflow-resume）
+   解压版：把 zip 解压后的目录改名为 dsh-overflow-resume 放进去。
+   目录里应有 package.json、cordis.patch.yml、lib\、locale\、README.md、INSTALL.txt、LICENSE。
+
+3) 在 profile 登记并建链接，然后完全重启 DSH
+   编辑 %USERPROFILE%\.dsh\profiles\<profile>\package.json，合并进两处（不要删原有内容）：
+
+   dependencies 里加：
+     "@duma520/dsh-overflow-resume": "link:G:/DSH/dsh-plugins/dsh-overflow-resume"
+
+   dsh.profile.bundles 数组里加：
+     "@duma520/dsh-overflow-resume"
+
+   PowerShell 建 Junction：
+     New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\@duma520" | Out-Null
+     New-Item -ItemType Junction -Path "$env:USERPROFILE\.dsh\profiles\<profile>\node_modules\@duma520\dsh-overflow-resume" -Target "G:\DSH\dsh-plugins\dsh-overflow-resume"
+
+   （macOS/Linux 用 ln -s 建符号链接到同一 node_modules/@duma520/ 目录。）
+
+   完全退出 DSH 再打开（不是刷新页面）。
+
+验证装好了
+----------
+- 日志文件：%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt
+  重启后应有：... service started (v1.0.0, data=...)
+- 触发一次超窗后应有：
+    detected overflow for <会话id> (...): scheduled attempt 1/3 in 1500ms
+    creating continuation for <会话id>: attempt 1/3 cwd=...
+    continued <旧会话id> -> <新会话id> (attempt 1/3, cwd=...)
+- 账本文件：%USERPROFILE%\.dsh\dsh-overflow-resume\state.json（stats / recent / chains）
+
+快速上手
+--------
+装好启用后没有按钮，无需任何操作：
+1. 照常使用会话；撞上上下文溢出 422 后会结束本轮。
+2. 等约 1.5 秒，会话列表里自动出现一个同工作区的新会话。
+3. 它的第一条消息是“【超窗续跑 · 新会话接手】……”，会先检查工作区现状，再继续未完成任务。
+4. 不要继续在旧会话反复重试；旧会话已超窗，重试只会再次 422。
+
+配置（默认值即推荐值）
+----------------------
+在 profile 的 cordis.patch.yml 顶层数组覆盖，或装好后在插件配置界面修改
+（Schema 字段全部 volatile，界面改完即时生效；手工改 yml 后建议重启）：
+
+- id: dsh-overflow-resume
+  name: "@duma520/dsh-overflow-resume"
+  config:
+    enabled: true              # 总开关；false 时完全不接管
+    maxChainAttempts: 3        # 同一任务链最多自动接手次数，0-20，0=不新建
+    delayMs: 1500              # 检测到后等多久再建，0-30000 毫秒
+    maxTaskChars: 1400         # 交接词“原任务”最大字符数，100-20000
+    maxProgressChars: 1200     # “最后进展/交代”最大字符数，100-20000
+    maxUserMessages: 3         # 取最近多少条真实用户消息，1-10
+
+说明与安全
+----------
+- 只处理顶层会话（不处理子智能体），只识别上下文窗口溢出类错误；
+  max-tokens（单轮输出上限）、用户中止、普通网络/限流/鉴权错误不处理。
+- 排号中的会话若使用 @duma520/dsh-queue >= 0.8.1，仍由排号插件建新会话并挂回队列，
+  本插件不抢；非排号会话由排号插件委托本插件处理，不会重复建会话。
+- 同一旧会话只处理一次；同一任务链最多 maxChainAttempts 次（默认 3），防止无限建会话。
+- 交接只带“原任务 + 最后一条助手文本”的截断摘要，不带旧工具输出/中间推理；
+  新会话被要求先核实工作区文件、git、测试结果再续做。
+- 不发起网络请求、不上传数据；但 state.json / log.txt 含有本机明文摘录，
+  请勿提交到公开仓库。
+- 子智能体会话、enabled=false、任务链达上限等情况会跳过并记录日志。
+
+卸载
+----
+1) 从 profile package.json 的 dependencies 和 dsh.profile.bundles 里删除本插件两处条目。
+2) 删除 node_modules\@duma520\dsh-overflow-resume 链接（只删链接，不要删插件源码目录）。
+3) 完全重启 DSH。数据目录 %USERPROFILE%\.dsh\dsh-overflow-resume\ 可按需保留或删除。
+
+常见问题
+--------
+- 422 后没新会话：看 log.txt 有无 service started → 确认 profile 两处登记、Junction、完全重启；
+  有启动但无 detected overflow → 确认报错文本含 oversize/context/billion-context/too many tokens 等特征；
+  有 detected 无 continued → 看后续 agents.create failed / prompt_failed / agents service not ready。
+- 排号会话双新会话：把 @duma520/dsh-queue 升到 >= 0.8.1 并完全重启。
+- 新会话首条只有一句交接词没继续：看是否 prompt_failed，到新会话手动发“按上面的交接内容继续”。
+- 完整说明见 README.md；版本与改动见 软件升级迭代记录.md。
+
+许可
+----
+MIT（见 LICENSE）。维护者：duma520。

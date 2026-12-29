@@ -1,0 +1,11 @@
+# @duma520/dsh-overflow-resume bundle declaration：向 host 复合体插入「超窗续跑」插件条目
+- insert:
+    - id: dsh-overflow-resume
+      name: "@duma520/dsh-overflow-resume"
+      config:
+        enabled: true
+        maxChainAttempts: 3
+        delayMs: 1500
+        maxTaskChars: 1400
+        maxProgressChars: 1200
+        maxUserMessages: 3

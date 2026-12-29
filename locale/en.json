@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Overflow Resume",
+    "description": "When a session cannot continue because its context window overflowed (422), create a fresh session in the same workspace and hand over the original task and latest progress. Coordinates with dsh-queue."
+  }
+}

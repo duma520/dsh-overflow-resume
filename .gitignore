@@ -1,0 +1,23 @@
+# 依赖与构建产物
+node_modules/
+coverage/
+*.tgz
+
+# 本地环境变量与凭据（绝不提交）
+.env
+.env.*
+!.env.example
+
+# 本地日志、运行期状态与临时文件
+*.log
+*.log.*
+state.json
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db
+
+# 历史归档（体积大，发版时单独打包上传，不进 GitHub 源码仓库）
+version/
+dist/
