@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Overflow Resume",
-    "description": "When a session cannot continue because its context window overflowed (422), create a fresh session in the same workspace and hand over the original task and latest progress. Coordinates with dsh-queue."
+    "description": "When a session cannot continue because its context window overflowed (422), create a fresh session in the same workspace and hand over the original task and latest progress. For transient errors (rate limit, 5xx, timeout, transport, empty response, stream closed, invalid tool arguments) and max-tokens, auto-continue in the same session. Auth, quota, config, and model errors are recorded with advice for manual action. Coordinates with dsh-queue."
   }
 }

@@ -1,18 +1,26 @@
-超窗续跑（@duma520/dsh-overflow-resume）v1.0.0
+自动续跑 / 超窗续跑（@duma520/dsh-overflow-resume）v1.1.0
 ================================================================
 
 干什么用
 --------
-DSH 会话因为上下文窗口满了报 422（例如 bili_gate_oversize_refusal_fallback /
-billion-context refused this request locally / exceeds the model context window /
-start a fresh session）时，自动在原工作区新建一个会话，把“原任务 + 最后进展”
-交接给新会话继续干。旧会话保留不动，不重发旧请求。
+监听会话每轮结束的原因，遇到可恢复的失败自动接着干，不停在原地等人工点「继续」：
+  - 上下文溢出（422 / CONTEXT_WINDOW_EXCEEDED / bili_gate_oversize_refusal_fallback /
+    prompt is too long 等）→ 在原工作区新建会话，把「原任务 + 最后进展」交接过去继续。
+  - 限流 429（含 soft_rate / wb-cn-cooldown 本地冷却）、5xx、超时、传输中断、空响应、
+    流提前关闭、工具参数无效 → 在原会话自动继续（优先原生「继续生成」），指数退避。
+    429 会读懂错误里的「最早可于 …Z 再试」/ Retry-After，等到冷却结束再请求，期间不反复撞墙；
+    等待中的冷却计划写入 state.json，DSH 重启后自动恢复。
+  - max-tokens（输出达到上限）→ 在原会话发文本「继续」，接着写。
+  - 鉴权失败、额度用尽、内容拒绝、请求无效、模型/配置不可用 → 不自动重试、不新建会话，
+    把原因与处理建议写进 state.json / log.txt（needs_user），等人处理。
+  - 用户主动中止、子智能体、排号叫号管理中的会话：按既有规则不抢。
 
 要求
 ----
 - DSH（本机已装）
 - Node.js ^22.19.0 || >=24.0.0
-- 可选：同机若用排号叫号插件，建议 @duma520/dsh-queue >= 0.8.1（自动协同，避免重复建会话）
+- 可选：同机若用排号叫号插件，建议 @duma520/dsh-queue >= 0.10.1（自动协同，避免重复建会话，
+  并让排号的重试也等到 429 冷却结束）
 
 三步安装
 --------
@@ -45,64 +53,55 @@ start a fresh session）时，自动在原工作区新建一个会话，把“�
 验证装好了
 ----------
 - 日志文件：%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt
-  重启后应有：... service started (v1.0.0, data=...)
-- 触发一次超窗后应有：
-    detected overflow for <会话id> (...): scheduled attempt 1/3 in 1500ms
-    creating continuation for <会话id>: attempt 1/3 cwd=...
-    continued <旧会话id> -> <新会话id> (attempt 1/3, cwd=...)
-- 账本文件：%USERPROFILE%\.dsh\dsh-overflow-resume\state.json（stats / recent / chains）
+  重启后应有：... service started (v1.1.0, data=...)
+- 429 冷却时应有：
+    detected failure for <会话id>: 限流（RATE_LIMIT） — ...
+    scheduled continue for <会话id> (类=限流（RATE_LIMIT）, attempt 1/3) in 240000ms (retryAfter=...)
+    continued <会话id> in place (attempt 1/3, class=限流（RATE_LIMIT）, native=true)
+- 需要人工的错误应有：
+    needs user action for <会话id>: 鉴权失败（AUTH） — ... 建议：...
+- 账本文件：%USERPROFILE%\.dsh\dsh-overflow-resume\state.json（stats / recent / continues / handled / manual）
 
 快速上手
 --------
 装好启用后没有按钮，无需任何操作：
-1. 照常使用会话；撞上上下文溢出 422 后会结束本轮。
-2. 等约 1.5 秒，会话列表里自动出现一个同工作区的新会话。
-3. 它的第一条消息是“【超窗续跑 · 新会话接手】……”，会先检查工作区现状，再继续未完成任务。
-4. 不要继续在旧会话反复重试；旧会话已超窗，重试只会再次 422。
+1. 照常使用会话。
+2. 撞上 429/5xx/超时等暂时性错误：等错误提示的冷却时间（或指数退避）结束后，原会话自动接着干。
+3. 撞上 422 上下文溢出：等约 1.5 秒，会话列表里自动出现同工作区的新会话，第一条消息是
+   「【超窗续跑 · 新会话接手】……」，它先检查工作区现状，再继续未完成任务。
+4. 撞上鉴权/额度/内容拒绝/配置错误：不会瞎重试，去 state.json 的 manual 或日志里看原因与建议。
+5. 旧会话已超窗时不要反复手动重试，重试只会再次 422。
 
 配置（默认值即推荐值）
 ----------------------
 在 profile 的 cordis.patch.yml 顶层数组覆盖，或装好后在插件配置界面修改
-（Schema 字段全部 volatile，界面改完即时生效；手工改 yml 后建议重启）：
+（Schema 字段全部 volatile，界面改完即时生效；手工改 patch 后重启 DSH）。
 
-- id: dsh-overflow-resume
-  name: "@duma520/dsh-overflow-resume"
-  config:
-    enabled: true              # 总开关；false 时完全不接管
-    maxChainAttempts: 3        # 同一任务链最多自动接手次数，0-20，0=不新建
-    delayMs: 1500              # 检测到后等多久再建，0-30000 毫秒
-    maxTaskChars: 1400         # 交接词“原任务”最大字符数，100-20000
-    maxProgressChars: 1200     # “最后进展/交代”最大字符数，100-20000
-    maxUserMessages: 3         # 取最近多少条真实用户消息，1-10
+字段                 默认值   说明
+enabled              true     总开关
+maxChainAttempts     3        溢出时同一任务链最多新建几次会话（0=不新建）
+maxContinueAttempts  3        同一会话同一段连续失败最多自动继续几次（0=关闭同会话继续）
+delayMs              1500     检测到可恢复错误后的基础延迟（毫秒）；同会话继续按次数退避，并尊重 Retry-After
+maxTaskChars         1400     交接给新会话的「原任务」最大字符数
+maxProgressChars     1200     交接给新会话的「最后进展」最大字符数
+maxUserMessages      3        提取原任务时最多取最近几条真实用户消息
 
-说明与安全
-----------
-- 只处理顶层会话（不处理子智能体），只识别上下文窗口溢出类错误；
-  max-tokens（单轮输出上限）、用户中止、普通网络/限流/鉴权错误不处理。
-- 排号中的会话若使用 @duma520/dsh-queue >= 0.8.1，仍由排号插件建新会话并挂回队列，
-  本插件不抢；非排号会话由排号插件委托本插件处理，不会重复建会话。
-- 同一旧会话只处理一次；同一任务链最多 maxChainAttempts 次（默认 3），防止无限建会话。
-- 交接只带“原任务 + 最后一条助手文本”的截断摘要，不带旧工具输出/中间推理；
-  新会话被要求先核实工作区文件、git、测试结果再续做。
-- 不发起网络请求、不上传数据；但 state.json / log.txt 含有本机明文摘录，
-  请勿提交到公开仓库。
-- 子智能体会话、enabled=false、任务链达上限等情况会跳过并记录日志。
+改配置后怎么确认生效：看 log.txt 下一次 detected failure / scheduled 日志里的数值；
+或看 state.json 的 continues / manual 字段。
+如果改坏了：把 enabled 设回 true 或删掉覆盖项重启；state.json 可删除（会重新统计）。
 
-卸载
-----
-1) 从 profile package.json 的 dependencies 和 dsh.profile.bundles 里删除本插件两处条目。
-2) 删除 node_modules\@duma520\dsh-overflow-resume 链接（只删链接，不要删插件源码目录）。
-3) 完全重启 DSH。数据目录 %USERPROFILE%\.dsh\dsh-overflow-resume\ 可按需保留或删除。
+常见问题速查
+------------
+Q: 429 一直失败怎么办？
+A: 先看错误文案：wb-cn-cooldown / soft_rate 表示本地网关冷却，文案里「最早可于 <时间> 再试」
+   就是最早可重试时刻；插件会等到那一刻再继续，期间不再请求。若频繁出现，缩短上下文、降低并发。
+Q: 一直提示 RUN_LIMIT / 次数已满？
+A: maxContinueAttempts（默认 3）限制同一段连续失败的自救次数，避免无限烧配额。
+   正常完成一轮或你手动介入后计数清零；也可以在配置界面调大。
+Q: 我一直没看到它自动继续？
+A: 确认 DSH 已完全重启（看 log.txt 是否有 v1.1.0 启动行）；确认 enabled 未关；
+   鉴权/额度/内容拒绝/请求无效这类错误需要人工处理，不会自动重试。
+Q: 排号叫号的会话为什么不建新会话？
+A: 排号插件管理的会话归排号管，本插件不抢；非排号会话的溢出可被排号委托给本插件。
 
-常见问题
---------
-- 422 后没新会话：看 log.txt 有无 service started → 确认 profile 两处登记、Junction、完全重启；
-  有启动但无 detected overflow → 确认报错文本含 oversize/context/billion-context/too many tokens 等特征；
-  有 detected 无 continued → 看后续 agents.create failed / prompt_failed / agents service not ready。
-- 排号会话双新会话：把 @duma520/dsh-queue 升到 >= 0.8.1 并完全重启。
-- 新会话首条只有一句交接词没继续：看是否 prompt_failed，到新会话手动发“按上面的交接内容继续”。
-- 完整说明见 README.md；版本与改动见 软件升级迭代记录.md。
-
-许可
-----
-MIT（见 LICENSE）。维护者：duma520。
+更多内容（完整说明书、配置详解、排错手册、FAQ、原理与状态字段）见 README.md。
