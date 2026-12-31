@@ -6,7 +6,7 @@
 >
 > **解决什么问题**：告别「本轮运行失败」后手动点继续 / 手动复制任务到新会话；告别 429 冷却期内反复重试把重试次数烧光；告别出错后不知道原因只能翻日志。
 
-当前版本：**1.1.0**（2027-01-01）
+当前版本：**1.1.1**（2027-01-01）
 
 ---
 
@@ -50,8 +50,8 @@
 ### 1.4 怎么确认真的生效
 
 - 打开 `%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt`，重启后应有一行：
-  `... service started (v1.1.0, data=...)`
-- 如果只看到 `v1.0.0`，说明 DSH 进程里还是旧代码，需要完全重启 DSH。
+  `... service started (v1.1.1, data=...)`
+- 如果只看到更旧的版本号（如 `v1.1.0` / `v1.0.0`），说明 DSH 进程里还是旧代码，需要完全重启 DSH。
 - 升级后首次遇到 429/5xx 时，日志里应出现 `detected recoverable failure for <会话id> ... scheduled auto-continue attempt 1/3 in <N>ms (retryAfter=...)`。
 
 ---
@@ -86,9 +86,10 @@ DSH 内置请求层只有短退避（默认 5 次、500ms→10s），但网关�
 
 1. 把 `soft_rate` / `wb-cn-cooldown` / `本地已暂停发送` / `cooldown` 识别为 `RATE_LIMIT`（即使 `code` 是 `PI_AI_ERROR` 或没有码）。
 2. 从**完整错误信息**（不截断到 240 字）中解析等待时长 `retryAfterMs`：
-   - 带时区的 ISO 绝对时刻（`最早可于 2026-12-31T20:26:31.113Z 再试`）→ 距现在的毫秒数 + 1500ms 缓冲；已过期则不加等待。
+   - **明确与重试绑定的时刻优先**：`最早可于 2026-12-31T20:26:31.113Z 再试`（也支持本地时间格式）→ 距现在的毫秒数 + 1500ms 缓冲；已过期则不加等待。
    - `Retry-After: 30`（秒，可带 `s/秒/m/分钟/h/小时` 单位）、`retry-after-ms: 750`、`try again in 2 minutes`、`请 45 秒后再试`、`wait 5s` 等相对写法。
-   - DSH 传入的 `providerRetryAfterMs` / `retryAfterMs` 与文本解析结果取较大值。
+   - 只有文本里出现了 `最早可于 … 再试`、`Retry-After`、`try again in …` 这类**明确重试信息**时，才与 DSH 传入的 `providerRetryAfterMs` / `retryAfterMs` 取较大值。
+   - **1.1.1 修复**：一条 429 里同时出现 `当前账号被限流，账号冷却至 2027-01-01T20:55:10.000Z`（约 22 小时后）和 `国内池该模型最早可于 2026-12-31T22:55:54.934Z 再试`（约 5 分钟后）时，只认「最早可于 … 再试」的 5 分钟，不再被账号冷却的 22 小时盖掉；文本里只有通用的 `账号冷却至 …` 时刻时，优先信 `providerRetryAfterMs`，没有它才退回该时刻。
    - 上限 24 小时（`MAX_RETRY_AFTER_MS = 86400000`）；**不会再被普通退避的 120 秒上限截断**。
    - 不支持 HTTP-date 格式（`Retry-After: Wed, 21 Oct 2026 ...`）——解析不到时退回指数退避。
 3. 调度等待：`wait = max(基础退避（delayMs×2^(attempt-1)，封顶 120s）, retryAfterMs)`。等待期间**不发起任何请求**，也不增加已用次数。
@@ -246,7 +247,7 @@ session/event(turn/end)    → 取 reason = event.data?.reason ?? event.reason
 文件 `%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt`，每行 `UTC时间 + 消息`。常见行：
 
 ```
-service started (v1.1.0, data=C:\Users\...\dsh-overflow-resume)
+service started (v1.1.1, data=C:\Users\...\dsh-overflow-resume)
 detected overflow for <sid> (<detail>): scheduled attempt 1/3 in 1500ms
 creating continuation for <sid>: attempt 1/3 cwd=<cwd>
 continued <sid> -> <newSid> (attempt 1/3, cwd=<cwd>)
@@ -270,7 +271,8 @@ auto-continue canceled for <sid>: a new turn started
 
 | 现象 | 可能原因 | 解决 |
 |---|---|---|
-| 日志最后仍是 `service started (v1.0.0)`，429 后没有自动继续 | DSH 进程还是旧代码 | 完全退出并重新打开 DSH；确认日志出现 `v1.1.0` |
+| 日志最后仍是 `service started (v1.1.0)` 或更旧，429 后没有自动继续 | DSH 进程还是旧代码 | 完全退出并重新打开 DSH；确认日志出现 `v1.1.1` |
+| 429 日志里 `scheduled auto-continue ... in 79455233ms` 这种十几小时的等待，而错误原文写着「国内池该模型最早可于 <约5分钟后> 再试」 | 1.1.0 及更早把文案里所有 ISO 时刻取最大值，账号冷却至次日把模型最早重试时刻盖掉了 | 升级到 1.1.1 并完全重启 DSH；1.1.1 只取「最早可于 … 再试」的明确时刻与 `providerRetryAfterMs` 的较大值 |
 | 出现 429 后没有任何自动继续日志 | 错误码被判为人工类？或会话是排号占有？或 `enabled=false`？或已达到 `maxContinueAttempts` | 搜 `manual action needed`、`skipped_queue`、`exhausted`、`auto-continue disabled` |
 | 429 后等了几分钟仍显示失败 | 文案里的冷却时刻还没到（最长 24h）；或文案是本地时间但没被解析到 | 看日志 `scheduled ... in <N>ms (retryAfter=...)`；如确实很久，先缩短上下文、降低并发；到点会自动继续 |
 | 429 冷却期间被反复重试、次数很快耗尽 | 是排号叫号插件在重挂会话，且 queue < 0.10.1 或未加载本插件 | 升级 `@duma520/dsh-queue` 到 0.10.1+ 并重启 DSH；排号日志应带 `(cooldown <ms>ms)` |
@@ -279,7 +281,7 @@ auto-continue canceled for <sid>: a new turn started
 | 鉴权/额度错误没有自动继续 | 属于必须人工的错误，按设计不重试 | 看 `state.manual[sid].advice`，处理后手动在原会话发「继续」 |
 | 上下文溢出后没建新会话 | 该会话被排号插件管理（不抢）、或已达 `maxChainAttempts`、或 `enabled=false`、或两次检查间会话又运行了 | 搜日志 `skipped_queue` / `exhausted` / `auto-continue disabled` / `session is running again` |
 | `manual` 里记录有些中文/字段乱码 | 用 PowerShell `Get-Content` 以错误编码读 UTF-8 文件 | 用 `node -e "console.log(require('fs').readFileSync(...,'utf8'))"` 或支持 UTF-8 的编辑器查看 |
-| 升级后插件完全没加载 | profile `package.json` 两处登记缺失、Junction 丢失或语法错误 | 检查 `node_modules\@duma520\dsh-overflow-resume\package.json` 可读且版本 1.1.0；`node --check lib/service.js`；重启后看日志 |
+| 升级后插件完全没加载 | profile `package.json` 两处登记缺失、Junction 丢失或语法错误 | 检查 `node_modules\@duma520\dsh-overflow-resume\package.json` 可读且版本 1.1.1；`node --check lib/service.js`；重启后看日志 |
 | 日志里出现 `handoff failed ... agents.create unavailable after retries` | DSH `agents` 服务尚未就绪或异常 | 稍等重试；重启 DSH；若仍失败查 DSH 自身日志 |
 
 日志与状态路径：`C:\Users\duma520\.dsh\dsh-overflow-resume\log.txt`、`state.json`。
@@ -291,7 +293,7 @@ auto-continue canceled for <sid>: a new turn started
 1. **它和 DSH 自带的自动续跑有什么区别？** DSH 自带的 `dsh-session-auto-resume` 只处理 Host 重启导致的中断（未结束/被中断的回合）；本插件处理**进程存活时**的本轮失败（422/429/5xx/超时/空响应/max-tokens 等）。
 2. **它和排号叫号插件的自动续跑冲突吗？** 不冲突：排号占有的会话本插件不抢；非排号会话的溢出可被排号委托给本插件；非溢出错误的同会话重挂由排号做，并 0.10.1 起参考本插件的冷却解析。
 3. **为什么 429 不是马上重试，而要等？** `soft_rate`/`wb-cn-cooldown` 是网关在冷却期直接拒绝（「本地已暂停发送，未向上游重试」），立刻重试只会继续撞 429 并浪费次数。等文案给的最早可重试时刻是最稳的。
-4. **429 冷却最多等多久？** 24 小时；解析不到时间则用指数退避（默认 1.5s、3s、6s 级别）。普通退避封顶 120s，但冷却时长不受这个上限约束。
+4. **429 冷却最多等多久？** 24 小时；解析不到时间则用指数退避（默认 1.5s、3s、6s 级别）。普通退避封顶 120s，但冷却时长不受这个上限约束。1.1.1 起，文案同时给出「账号冷却至 <更晚时刻>」和「该模型最早可于 <更早时刻> 再试」时，按后者（以及 DSH 的 `providerRetryAfterMs`）等。
 5. **怎么知道它睡多久？** 日志里 `scheduled auto-continue attempt x/y in Nms (retryAfter=M)`；`state.json` 的 `continues[sid].pendingUntil` 是预计继续的时间戳（毫秒）。
 6. **为什么 my session 没被处理？** 看它是否是子智能体（`origin: subagent`）、是否被排号占有、是否用户手动中止、以及是否 `enabled=false`。
 7. **连续失败计数什么时候清零？** 本轮正常完成、被分叉、被阻塞或用户中止后清零；用户手动发消息得到一轮正常完成后也清零。
@@ -312,6 +314,7 @@ auto-continue canceled for <sid>: a new turn started
 |---|---|---|
 | 1.0.0 | 2026-12-29 | 首版：上下文溢出（422 等）自动新建会话交接任务；与排号叫号协同 |
 | 1.1.0 | 2027-01-01 | 全错误码恢复：429/5xx/超时/断流/空响应/工具参数无效等在原会话自动继续（原生继续优先），429 解析冷却时刻并等待、等待计划落盘可跨重启恢复；max-tokens 文本继续；鉴权/额度/配置/内容拒绝等记录为待人工并给建议；排号插件配合冷却延迟 |
+| 1.1.1 | 2027-01-01 | 修复 429 冷却解析：错误里同时含「账号冷却至（约 22 小时后）」和「该模型最早可于 … 再试（约 5 分钟后）」时，取明确的最早重试时刻与 `providerRetryAfterMs` 的较大值，不再误等 22 小时 |
 
 ---
 
@@ -322,7 +325,7 @@ auto-continue canceled for <sid>: a new turn started
 - 未知错误码按可重试处理，靠次数上限兜底，不保证对所有错误都正确。
 - 自动继续只是代你发「继续」，模型是否真正推进取决于任务本身与模型输出；不会修改或补全你的提示词内容。
 - 数据仅存本机数据目录；`log.txt` 与 `state.json` 可能含错误信息片段与任务摘要，注意共享机器上的目录权限；不要将其提交到公开仓库（`.gitignore` 已忽略）。
-- 未做真实模型故障注入测试：回归为离线模拟（36 项），真实环境需重启 DSH 加载后观察日志。
+- 未做真实模型故障注入测试：回归为离线模拟（37 项），真实环境需重启 DSH 加载后观察日志；1.1.1 的修复用 2026-12-31T22:50:56Z 的真实 429 错误原文做了回放级单测。
 
 ---
 

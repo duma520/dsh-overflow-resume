@@ -338,6 +338,35 @@ test('classifyTurnEnd：429 soft_rate 冷却归为 RATE_LIMIT 继续，并带出
   assert.ok(cls3.retryAfterMs >= 240000 + RETRY_AFTER_GRACE_MS - 50)
 })
 
+test('429 线上事故原文：同时含「账号冷却至（次日）」和「该模型最早可于…再试（约5分钟后）」时，取明确的最早重试时刻而不是 22 小时后的账号冷却', () => {
+  const now = Date.parse('2026-12-31T22:50:56.201Z')
+  const accountUntil = '2027-01-01T20:55:10.000Z'
+  const modelUntil = '2026-12-31T22:55:54.934Z'
+  const message = `429: {"message":"[wb-cn-cooldown] 上游 6004：当前账号被限流，账号冷却至 ${accountUntil}。未向其他账号重放。国内池该模型最早可于 ${modelUntil} 再试。建议先缩短上下文或降低并发。","type":"soft_rate","code":"soft_rate"}`
+  const ms = parseRetryDelayMs(message, now)
+  assert.equal(ms, Date.parse(modelUntil) - now + RETRY_AFTER_GRACE_MS)
+  assert.ok(ms < 10 * 60 * 1000)
+  const cls = classifyTurnEnd({
+    kind: 'error',
+    error: { code: 'RATE_LIMIT', status: 429, providerRetryAfterMs: 300000, message },
+  })
+  assert.equal(cls.action, 'continue')
+  assert.ok(cls.retryAfterMs >= 300000, `retryAfterMs=${cls.retryAfterMs}`)
+  assert.ok(cls.retryAfterMs <= 305000, `retryAfterMs=${cls.retryAfterMs}`)
+  assert.ok(cls.retryAfterMs < 3600000)
+  // 没有「最早可于…再试」时，文案里的通用 ISO（账号冷却至次日）不应盖过 providerRetryAfterMs
+  const onlyAccount = `429: {"message":"[wb-cn-cooldown] 当前账号被限流，账号冷却至 ${accountUntil}。未向其他账号重放。","type":"soft_rate","code":"soft_rate"}`
+  const cls2 = classifyTurnEnd({
+    kind: 'error',
+    error: { code: 'RATE_LIMIT', status: 429, providerRetryAfterMs: 300000, message: onlyAccount },
+  })
+  assert.equal(cls2.retryAfterMs, 300000)
+  // 没有 providerRetryAfterMs 时才退回文本里的通用 ISO 时刻（约 22 小时后，封顶 24 小时）
+  const cls3 = classifyTurnEnd({ kind: 'error', error: { code: 'RATE_LIMIT', message: onlyAccount } })
+  assert.ok(cls3.retryAfterMs > 20 * 3600 * 1000, `retryAfterMs=${cls3.retryAfterMs}`)
+  assert.ok(cls3.retryAfterMs <= 24 * 3600 * 1000, `retryAfterMs=${cls3.retryAfterMs}`)
+})
+
 test('continuePrompt：同会话【自动续跑】提示词带次数/原因/建议，并注入为自动文本', () => {
   const p = continuePrompt({
     sessionId: 'sess-x',

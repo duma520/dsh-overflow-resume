@@ -1,4 +1,4 @@
-自动续跑 / 超窗续跑（@duma520/dsh-overflow-resume）v1.1.0
+自动续跑 / 超窗续跑（@duma520/dsh-overflow-resume）v1.1.1
 ================================================================
 
 干什么用
@@ -10,6 +10,8 @@
     流提前关闭、工具参数无效 → 在原会话自动继续（优先原生「继续生成」），指数退避。
     429 会读懂错误里的「最早可于 …Z 再试」/ Retry-After，等到冷却结束再请求，期间不反复撞墙；
     等待中的冷却计划写入 state.json，DSH 重启后自动恢复。
+    1.1.1 起：文案里同时出现「账号冷却至 <更晚时刻>」与「该模型最早可于 <更早时刻> 再试」时，
+    只等「最早可于 … 再试」（并与 DSH 给的 providerRetryAfterMs 取较大值），不再误等 22 小时。
   - max-tokens（输出达到上限）→ 在原会话发文本「继续」，接着写。
   - 鉴权失败、额度用尽、内容拒绝、请求无效、模型/配置不可用 → 不自动重试、不新建会话，
     把原因与处理建议写进 state.json / log.txt（needs_user），等人处理。
@@ -53,7 +55,7 @@
 验证装好了
 ----------
 - 日志文件：%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt
-  重启后应有：... service started (v1.1.0, data=...)
+  重启后应有：... service started (v1.1.1, data=...)
 - 429 冷却时应有：
     detected failure for <会话id>: 限流（RATE_LIMIT） — ...
     scheduled continue for <会话id> (类=限流（RATE_LIMIT）, attempt 1/3) in 240000ms (retryAfter=...)
@@ -99,7 +101,7 @@ Q: 一直提示 RUN_LIMIT / 次数已满？
 A: maxContinueAttempts（默认 3）限制同一段连续失败的自救次数，避免无限烧配额。
    正常完成一轮或你手动介入后计数清零；也可以在配置界面调大。
 Q: 我一直没看到它自动继续？
-A: 确认 DSH 已完全重启（看 log.txt 是否有 v1.1.0 启动行）；确认 enabled 未关；
+A: 确认 DSH 已完全重启（看 log.txt 是否有 v1.1.1 启动行）；确认 enabled 未关；
    鉴权/额度/内容拒绝/请求无效这类错误需要人工处理，不会自动重试。
 Q: 排号叫号的会话为什么不建新会话？
 A: 排号插件管理的会话归排号管，本插件不抢；非排号会话的溢出可被排号委托给本插件。

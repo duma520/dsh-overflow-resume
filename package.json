@@ -1,6 +1,6 @@
 {
   "name": "@duma520/dsh-overflow-resume",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "自动续跑（原超窗续跑）：会话出现上下文溢出（422 等）时自动新建会话并交接任务；限流/5xx/超时/传输中断/空响应/max-tokens 等在原会话自动继续；鉴权、额度、配置类错误记录原因与处理建议待人工处理；与排号叫号协同，不抢排队会话。",
   "private": true,
   "type": "module",
