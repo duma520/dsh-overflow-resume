@@ -273,6 +273,7 @@ auto-continue canceled for <sid>: a new turn started
 |---|---|---|
 | 日志最后仍是 `service started (v1.1.0)` 或更旧，429 后没有自动继续 | DSH 进程还是旧代码 | 完全退出并重新打开 DSH；确认日志出现 `v1.1.1` |
 | 429 日志里 `scheduled auto-continue ... in 79455233ms` 这种十几小时的等待，而错误原文写着「国内池该模型最早可于 <约5分钟后> 再试」 | 1.1.0 及更早把文案里所有 ISO 时刻取最大值，账号冷却至次日把模型最早重试时刻盖掉了 | 升级到 1.1.1 并完全重启 DSH；1.1.1 只取「最早可于 … 再试」的明确时刻与 `providerRetryAfterMs` 的较大值 |
+| 429 后切了模型、发「继续」还是立刻失败，但日志里没有新的 429 请求 | 会话的排号票 A0xx 处于「等待」且 `freezeArmed`，排号插件把这次「继续」拒成 `blocked`（根本没发到模型）；或 `maxContinueAttempts` 已用完 | 看排号日志是否有 `freeze: reject step for waiting <票号>`；等排到自己被叫号，或在排号面板退掉该票后再手动发「继续」。本插件只在错误确实是 429 等请求失败时记 429 |
 | 出现 429 后没有任何自动继续日志 | 错误码被判为人工类？或会话是排号占有？或 `enabled=false`？或已达到 `maxContinueAttempts` | 搜 `manual action needed`、`skipped_queue`、`exhausted`、`auto-continue disabled` |
 | 429 后等了几分钟仍显示失败 | 文案里的冷却时刻还没到（最长 24h）；或文案是本地时间但没被解析到 | 看日志 `scheduled ... in <N>ms (retryAfter=...)`；如确实很久，先缩短上下文、降低并发；到点会自动继续 |
 | 429 冷却期间被反复重试、次数很快耗尽 | 是排号叫号插件在重挂会话，且 queue < 0.10.1 或未加载本插件 | 升级 `@duma520/dsh-queue` 到 0.10.1+ 并重启 DSH；排号日志应带 `(cooldown <ms>ms)` |
