@@ -6,7 +6,7 @@
 >
 > **解决什么问题**：告别「本轮运行失败」后手动点继续 / 手动复制任务到新会话；告别 429 冷却期内反复重试把重试次数烧光；告别出错后不知道原因只能翻日志。
 
-当前版本：**1.1.1**（2027-01-01）
+当前版本：**1.1.2**（2027-01-02）
 
 ---
 
@@ -50,7 +50,7 @@
 ### 1.4 怎么确认真的生效
 
 - 打开 `%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt`，重启后应有一行：
-  `... service started (v1.1.1, data=...)`
+  `... service started (v1.1.2, data=...)`
 - 如果只看到更旧的版本号（如 `v1.1.0` / `v1.0.0`），说明 DSH 进程里还是旧代码，需要完全重启 DSH。
 - 升级后首次遇到 429/5xx 时，日志里应出现 `detected recoverable failure for <会话id> ... scheduled auto-continue attempt 1/3 in <N>ms (retryAfter=...)`。
 
@@ -247,7 +247,7 @@ session/event(turn/end)    → 取 reason = event.data?.reason ?? event.reason
 文件 `%USERPROFILE%\.dsh\dsh-overflow-resume\log.txt`，每行 `UTC时间 + 消息`。常见行：
 
 ```
-service started (v1.1.1, data=C:\Users\...\dsh-overflow-resume)
+service started (v1.1.2, data=C:\Users\...\dsh-overflow-resume)
 detected overflow for <sid> (<detail>): scheduled attempt 1/3 in 1500ms
 creating continuation for <sid>: attempt 1/3 cwd=<cwd>
 continued <sid> -> <newSid> (attempt 1/3, cwd=<cwd>)
@@ -271,7 +271,8 @@ auto-continue canceled for <sid>: a new turn started
 
 | 现象 | 可能原因 | 解决 |
 |---|---|---|
-| 日志最后仍是 `service started (v1.1.0)` 或更旧，429 后没有自动继续 | DSH 进程还是旧代码 | 完全退出并重新打开 DSH；确认日志出现 `v1.1.1` |
+| 日志最后仍是 `service started (v1.1.1)` 或更旧，429 后没有自动继续 | DSH 进程还是旧代码 | 完全退出并重新打开 DSH；确认日志出现 `v1.1.2` |
+| 日志出现 `state probe failed for <sid>: Cannot read properties of undefined (reading 'throwIfAborted')` 或 `apply` 报 `Invalid effect` | 插件版本 < 1.1.2，不兼容 DSH 0.4.1 的 `sessionController.state(request, signal)` 与 Cordis effect 校验 | 升级到 1.1.2 并完全重启 DSH；1.1.2 起 state 调用带 2 秒超时的 `AbortSignal`，`apply` 不再返回值 |
 | 429 日志里 `scheduled auto-continue ... in 79455233ms` 这种十几小时的等待，而错误原文写着「国内池该模型最早可于 <约5分钟后> 再试」 | 1.1.0 及更早把文案里所有 ISO 时刻取最大值，账号冷却至次日把模型最早重试时刻盖掉了 | 升级到 1.1.1 并完全重启 DSH；1.1.1 只取「最早可于 … 再试」的明确时刻与 `providerRetryAfterMs` 的较大值 |
 | 429 后切了模型、发「继续」还是立刻失败，但日志里没有新的 429 请求 | 会话的排号票 A0xx 处于「等待」且 `freezeArmed`，排号插件把这次「继续」拒成 `blocked`（根本没发到模型）；或 `maxContinueAttempts` 已用完 | 看排号日志是否有 `freeze: reject step for waiting <票号>`；等排到自己被叫号，或在排号面板退掉该票后再手动发「继续」。本插件只在错误确实是 429 等请求失败时记 429 |
 | 出现 429 后没有任何自动继续日志 | 错误码被判为人工类？或会话是排号占有？或 `enabled=false`？或已达到 `maxContinueAttempts` | 搜 `manual action needed`、`skipped_queue`、`exhausted`、`auto-continue disabled` |
@@ -282,7 +283,7 @@ auto-continue canceled for <sid>: a new turn started
 | 鉴权/额度错误没有自动继续 | 属于必须人工的错误，按设计不重试 | 看 `state.manual[sid].advice`，处理后手动在原会话发「继续」 |
 | 上下文溢出后没建新会话 | 该会话被排号插件管理（不抢）、或已达 `maxChainAttempts`、或 `enabled=false`、或两次检查间会话又运行了 | 搜日志 `skipped_queue` / `exhausted` / `auto-continue disabled` / `session is running again` |
 | `manual` 里记录有些中文/字段乱码 | 用 PowerShell `Get-Content` 以错误编码读 UTF-8 文件 | 用 `node -e "console.log(require('fs').readFileSync(...,'utf8'))"` 或支持 UTF-8 的编辑器查看 |
-| 升级后插件完全没加载 | profile `package.json` 两处登记缺失、Junction 丢失或语法错误 | 检查 `node_modules\@duma520\dsh-overflow-resume\package.json` 可读且版本 1.1.1；`node --check lib/service.js`；重启后看日志 |
+| 升级后插件完全没加载 | profile `package.json` 两处登记缺失、Junction 丢失或语法错误 | 检查 `node_modules\@duma520\dsh-overflow-resume\package.json` 可读且版本 1.1.2；`node --check lib/service.js`；重启后看日志 |
 | 日志里出现 `handoff failed ... agents.create unavailable after retries` | DSH `agents` 服务尚未就绪或异常 | 稍等重试；重启 DSH；若仍失败查 DSH 自身日志 |
 
 日志与状态路径：`C:\Users\duma520\.dsh\dsh-overflow-resume\log.txt`、`state.json`。
@@ -316,6 +317,7 @@ auto-continue canceled for <sid>: a new turn started
 | 1.0.0 | 2026-12-29 | 首版：上下文溢出（422 等）自动新建会话交接任务；与排号叫号协同 |
 | 1.1.0 | 2027-01-01 | 全错误码恢复：429/5xx/超时/断流/空响应/工具参数无效等在原会话自动继续（原生继续优先），429 解析冷却时刻并等待、等待计划落盘可跨重启恢复；max-tokens 文本继续；鉴权/额度/配置/内容拒绝等记录为待人工并给建议；排号插件配合冷却延迟 |
 | 1.1.1 | 2027-01-01 | 修复 429 冷却解析：错误里同时含「账号冷却至（约 22 小时后）」和「该模型最早可于 … 再试（约 5 分钟后）」时，取明确的最早重试时刻与 `providerRetryAfterMs` 的较大值，不再误等 22 小时 |
+| 1.1.2 | 2027-01-02 | 适配 DSH 0.4.1：`apply` 不再返回 service 对象（Cordis 把返回值当 effect，返回普通对象抛 `Invalid effect` 导致整个插件加载失败）；`sessionController.state` 调用补传 `AbortSignal`（否则抛 `Cannot read properties of undefined (reading 'throwIfAborted')`，状态探测失败、续跑判定失灵）；回归补强 signal 必填校验并修掉一条日期敏感用例 |
 
 ---
 

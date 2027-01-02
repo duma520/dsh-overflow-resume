@@ -361,8 +361,12 @@ test('429 线上事故原文：同时含「账号冷却至（次日）」和「�
     error: { code: 'RATE_LIMIT', status: 429, providerRetryAfterMs: 300000, message: onlyAccount },
   })
   assert.equal(cls2.retryAfterMs, 300000)
-  // 没有 providerRetryAfterMs 时才退回文本里的通用 ISO 时刻（约 22 小时后，封顶 24 小时）
-  const cls3 = classifyTurnEnd({ kind: 'error', error: { code: 'RATE_LIMIT', message: onlyAccount } })
+  // 没有 providerRetryAfterMs 时才退回文本里的通用 ISO 时刻（约 22 小时后，封顶 24 小时）。
+  // 注意：classifyTurnEnd 内部用 Date.now()，这里必须用相对当前时间的未来时刻，否则用例会随时间流逝失效
+  // （事故原文的固定时刻 2027-01-01T20:55:10Z 已过期，只用于上面显式传 now 的 parseRetryDelayMs 断言）。
+  const futureAccountUntil = new Date(Date.now() + 22 * 3600 * 1000).toISOString()
+  const onlyAccountFuture = `429: {"message":"[wb-cn-cooldown] 当前账号被限流，账号冷却至 ${futureAccountUntil}。未向其他账号重放。","type":"soft_rate","code":"soft_rate"}`
+  const cls3 = classifyTurnEnd({ kind: 'error', error: { code: 'RATE_LIMIT', message: onlyAccountFuture } })
   assert.ok(cls3.retryAfterMs > 20 * 3600 * 1000, `retryAfterMs=${cls3.retryAfterMs}`)
   assert.ok(cls3.retryAfterMs <= 24 * 3600 * 1000, `retryAfterMs=${cls3.retryAfterMs}`)
 })

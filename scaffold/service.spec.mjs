@@ -118,8 +118,12 @@ function makeEnv() {
     return { accepted: true }
   }
   const controller = {
-    async state({ sessionId }) {
-      calls.push({ type: 'state', sessionId })
+    // DSH 0.4.1 起 state(request, signal) 的 signal 必填：缺了会抛 TypeError（线上 state probe failed 的根因）。
+    async state({ sessionId }, signal) {
+      if (!signal || typeof signal.throwIfAborted !== 'function') {
+        throw new TypeError("Cannot read properties of undefined (reading 'throwIfAborted')")
+      }
+      calls.push({ type: 'state', sessionId, hasSignal: true })
       if (env.stateImpl) return env.stateImpl(sessionId)
       return { running: running.has(sessionId), queue: [], pendingInput: [] }
     },
